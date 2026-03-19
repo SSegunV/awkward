@@ -153,3 +153,112 @@ def test_record():
     assert to_list(packed) == to_list(record)
     assert len(packed.array) == 1
     assert to_list(packed.array) == [(4, 12)]
+
+
+def test_record_trims_contents():
+    """Packing a Record should produce a single-item RecordArray with trimmed contents."""
+    a = ak.contents.NumpyArray(np.arange(10))
+    b = ak.contents.NumpyArray(np.arange(10) * 2 + 4)
+    layout = ak.contents.RecordArray([a, b], ["x", "y"], 5)
+
+    # Record from middle of array
+    record = layout[2]
+    packed = ak.operations.to_packed(record, highlevel=False)
+    assert to_list(packed) == to_list(record)
+    assert packed.array.length == 1
+    assert packed.at == 0
+    # Contents should be trimmed to length 1
+    assert len(packed.array.content("x")) == 1
+    assert len(packed.array.content("y")) == 1
+
+
+def test_record_nested_list():
+    """Packing a Record with nested lists should trim list content too."""
+    array = ak.Array(
+        [
+            {"x": 1, "y": [1, 2, 3]},
+            {"x": 2, "y": [4, 5]},
+            {"x": 3, "y": [6, 7, 8, 9]},
+        ]
+    )
+    record = array[1]  # {"x": 2, "y": [4, 5]}
+    packed = ak.to_packed(record)
+    assert packed.to_list() == {"x": 2, "y": [4, 5]}
+    assert packed.layout.array.length == 1
+    assert packed.layout.at == 0
+
+    # The list content should only contain the items for record 1
+    y_field = packed.layout.array.content("y")
+    assert len(y_field.content) == 2  # only [4, 5]
+
+
+def test_record_first_element():
+    """Packing a Record at index 0 should still trim the array."""
+    a = ak.contents.NumpyArray(np.arange(100))
+    b = ak.contents.NumpyArray(np.arange(100) + 10)
+    layout = ak.contents.RecordArray([a, b], ["x", "y"], 100)
+
+    record = layout[0]
+    packed = record.to_packed()
+    assert to_list(packed) == to_list(record)
+    assert packed.array.length == 1
+    assert packed.at == 0
+    assert len(packed.array.content("x")) == 1
+    assert len(packed.array.content("y")) == 1
+
+
+def test_record_last_element():
+    """Packing a Record at the last index should produce correct values."""
+    a = ak.contents.NumpyArray(np.arange(10))
+    b = ak.contents.NumpyArray(np.arange(10) * 3)
+    layout = ak.contents.RecordArray([a, b], ["x", "y"], 10)
+
+    record = layout[9]
+    packed = record.to_packed()
+    assert to_list(packed) == {"x": 9, "y": 27}
+    assert packed.array.length == 1
+    assert packed.at == 0
+
+
+def test_record_already_length_one():
+    """Packing a Record whose array already has length 1 should still trim contents."""
+    a = ak.contents.NumpyArray(np.arange(10))
+    b = ak.contents.NumpyArray(np.arange(20))
+    # RecordArray with length 1 but contents that are longer
+    layout = ak.contents.RecordArray([a, b], ["x", "y"], 1)
+
+    record = ak.record.Record(layout, 0)
+    packed = record.to_packed()
+    assert to_list(packed) == to_list(record)
+    assert packed.array.length == 1
+    # Contents should be trimmed even though the array was already length 1
+    assert len(packed.array.content("x")) == 1
+    assert len(packed.array.content("y")) == 1
+
+
+def test_record_highlevel():
+    """ak.to_packed should work with high-level Record objects."""
+    array = ak.Array(
+        [{"x": i, "y": list(range(i, i + 5))} for i in range(20)]
+    )
+    record = array[10]
+    assert isinstance(record, ak.Record)
+
+    packed = ak.to_packed(record)
+    assert isinstance(packed, ak.Record)
+    assert packed.to_list() == record.to_list()
+    assert packed.layout.array.length == 1
+    assert packed.layout.at == 0
+
+
+def test_record_recursive_false():
+    """Packing a Record with recursive=False should still slice the array."""
+    a = ak.contents.NumpyArray(np.arange(10))
+    b = ak.contents.NumpyArray(np.arange(10) + 5)
+    layout = ak.contents.RecordArray([a, b], ["x", "y"], 5)
+
+    record = layout[3]
+    packed = record.to_packed(recursive=False)
+    assert to_list(packed) == to_list(record)
+    assert packed.array.length == 1
+    assert packed.at == 0
